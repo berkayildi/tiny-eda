@@ -1,0 +1,141 @@
+- name: Create the cluster secret
+  hosts: login
+  tasks:
+    - name: Create the munge key
+      ansible.builtin.command:
+        cmd: dd if=/dev/urandom of=/keys/munge.key bs=1024 count=1
+        creates: /keys/munge.key
+
+    - name: Let only root read the munge key
+      ansible.builtin.file:
+        path: /keys/munge.key
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Wait for the nodes to start
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 120
+
+- name: Install Slurm on all nodes
+  hosts: all
+  # A failed run must not lose a restart, because the next run sees no change
+  force_handlers: true
+  tasks:
+    - name: Install the packages
+      ansible.builtin.apt:
+        name: "{{ ['munge', 'slurm-client'] + ([slurm_service] if slurm_service is defined else []) }}"
+        update_cache: true
+        cache_valid_time: 86400
+        install_recommends: false
+
+    - name: Install the munge key
+      ansible.builtin.copy:
+        src: /keys/munge.key
+        dest: /etc/munge/munge.key
+        owner: munge
+        group: munge
+        mode: "0400"
+      notify: Restart munge
+
+    - name: Install the Slurm configuration
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: /etc/slurm/{{ item }}
+        mode: "0644"
+      loop: [slurm.conf, cgroup.conf]
+      notify: Restart slurm
+
+    - name: Create the shared folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: eda
+        group: eda
+        mode: "0755"
+      loop: [/shared/runs, /shared/repository-cache]
+      run_once: true
+
+    - name: Create the state folder of the controller
+      ansible.builtin.file:
+        path: /var/spool/slurmctld
+        state: directory
+        owner: slurm
+        group: slurm
+        mode: "0700"
+      when: "'controller' in group_names"
+
+    - name: Restart the services that have a new configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Start munge
+      ansible.builtin.systemd_service:
+        name: munge
+        state: started
+        enabled: true
+
+    - name: Start Slurm
+      ansible.builtin.systemd_service:
+        name: "{{ slurm_service }}"
+        state: started
+        enabled: true
+      when: slurm_service is defined
+
+  handlers:
+    - name: Restart munge
+      ansible.builtin.systemd_service:
+        name: munge
+        state: restarted
+
+    - name: Restart slurm
+      ansible.builtin.systemd_service:
+        name: "{{ slurm_service }}"
+        state: restarted
+      when: slurm_service is defined
+
+- name: Export metrics
+  hosts: controller:compute
+  force_handlers: true
+  tasks:
+    - name: Install the exporter
+      ansible.builtin.copy:
+        src: /workspace/monitoring/exporter.py
+        dest: /usr/local/bin/tinyeda-exporter
+        mode: "0755"
+      notify: Restart the exporter
+
+    - name: Install the exporter service
+      ansible.builtin.template:
+        src: exporter.service.j2
+        dest: /etc/systemd/system/tinyeda-exporter.service
+        mode: "0644"
+      notify: Restart the exporter
+
+    - name: Start the exporter
+      ansible.builtin.systemd_service:
+        name: tinyeda-exporter
+        state: started
+        enabled: true
+        daemon_reload: true
+
+  handlers:
+    - name: Restart the exporter
+      ansible.builtin.systemd_service:
+        name: tinyeda-exporter
+        state: restarted
+        daemon_reload: true
+
+- name: Check the cluster
+  hosts: login
+  tasks:
+    - name: Wait until all nodes can run jobs
+      ansible.builtin.command: sinfo --noheader --Node --format=%T
+      register: nodes
+      changed_when: false
+      until: nodes.stdout_lines | select('in', ['idle', 'mixed', 'allocated']) | length == groups['compute'] | length
+      retries: 30
+      delay: 1

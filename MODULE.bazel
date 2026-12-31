@@ -1,0 +1,37 @@
+module(name = "tiny_eda")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+PICORV32 = "https://raw.githubusercontent.com/YosysHQ/picorv32/ef203c2b0a3fb793280f5114941416c425c5b461/"
+
+SKY130 = "https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD/8bf4252922d2a6bdb291f3d82eacbb2db3821dc1/test/sky130hd/"
+
+http_file(
+    name = "picorv32",
+    downloaded_file_path = "picorv32.v",
+    sha256 = "0836050971b3c6cdd28ac3b1e5719a67fb645161912bef1e472e63995ceb0622",
+    url = PICORV32 + "picorv32.v",
+)
+
+# SkyWater 130 nm open technology: cell timing, cell shapes, layers, power grid and wire resistance
+[
+    http_file(
+        name = name,
+        downloaded_file_path = path,
+        sha256 = sha256,
+        url = SKY130 + path,
+    )
+    for name, path, sha256 in [
+        ("sky130_lib", "sky130_fd_sc_hd__tt_025C_1v80.lib", "92eb4e93a3d4c2563018ac81cdec2f02fdeaced9b39337ed5c141fa63e0ad8f8"),
+        ("sky130_cells", "sky130_fd_sc_hd_merged.lef", "41edf421b336e163cdfab97aca8d11e96f4563ceae857f0618d402aef063e980"),
+        ("sky130_tech", "sky130hd.tlef", "c8351e320a3d89640a1aae4cc0991d41646553362007fb45f40d3882d3b1688f"),
+        ("sky130_tracks", "sky130hd.tracks", "b4b280f0d5f3d52007e2531d2abd74d7f4aa600ceb9fffdf3041c781fe82ad8c"),
+        ("sky130_pdn", "sky130hd.pdn.tcl", "b195cd440b8ec849b54a5e40e2f82b1eb5209afed011b72b5e47300245ffbc67"),
+        ("sky130_rc", "sky130hd.rc", "987754b30b0a9fa9b4bce74c5767a687f45b547887c40cdf90c44bc1d1070e35"),
+        ("sky130_rcx", "sky130hd.rcx_rules", "d5bd9b1077ceac9929416abca272a6d52e51cd9a575453a31d129817bb286476"),
+    ]
+]
+
+eda_tools = use_repo_rule("//rules:tools.bzl", "eda_tools")
+
+eda_tools(name = "eda_tools")

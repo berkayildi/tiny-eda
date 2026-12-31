@@ -1,0 +1,63 @@
+name: tiny-eda
+
+x-node: &node
+  image: tiny-eda:dev
+  # systemd in a container needs this access and its own cgroup tree. Local use only.
+  privileged: true
+  cgroup: private
+  tmpfs: [/run, /tmp]
+  volumes: ["keys:/keys", "shared:/shared", ".:/workspace:ro"]
+
+x-compute: &compute
+  <<: *node
+  cpus: 4
+  mem_limit: 3g
+  memswap_limit: 3g
+
+services:
+  # Runs Ansible, Bazel and the tinyeda command
+  admin:
+    <<: *node
+    build: {context: ., dockerfile: docker/Dockerfile}
+    hostname: admin
+
+  # Slurm controller
+  ctl:
+    <<: *node
+    hostname: ctl
+
+  n1: {<<: *compute, hostname: n1}
+  n2: {<<: *compute, hostname: n2}
+  n3: {<<: *compute, hostname: n3}
+
+  # Bazel remote cache
+  cache:
+    image: buchgr/bazel-remote-cache:v2.6.4
+    command: ["--dir=/data", "--max_size=5", "--enable_endpoint_metrics"]
+    volumes: ["cache:/data"]
+    ports: ["127.0.0.1:8080:8080"]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules.yaml:/etc/prometheus/rules.yaml:ro
+      - prometheus:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:12.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  keys:
+  shared:
+  cache:
+  prometheus:

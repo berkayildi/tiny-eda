@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# This shell also fails when the first command of a pipe fails
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make unit
+      - run: pipx run ruff==0.17.8 check .
+      - run: shellcheck docker/*.sh scripts/*.sh
+      - run: docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.17.0 check rules /m/rules.yaml
+
+  # The full cluster: Ansible, Bazel tests, a layout of the divider and a regression
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: tiny-eda:dev
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: docker compose up -d admin ctl n1 n2 n3 cache prometheus
+      - run: make cluster
+      - name: A second run of the playbook changes nothing
+        run: make cluster | tee /tmp/second.txt && ! grep -E 'changed=[1-9]' /tmp/second.txt
+      - run: make test
+      - run: make flow TARGET=//designs/picorv32:div_pnr
+      - run: make regress SEEDS=600
+      - name: A known bug fails the regression
+        run: |
+          if docker compose exec -T -u eda -w /workspace admin \
+            python3 -m tinyeda regress --seeds 120 --bug bug_div_by_zero > bug.txt; then exit 1; fi
+          cat bug.txt
+          grep -E '^- Seed [0-9]+: address' bug.txt
+      - if: failure()
+        run: docker compose exec -T ctl journalctl -u slurmctld --no-pager | tail -50; docker compose exec -T n1 journalctl -u slurmd --no-pager | tail -50

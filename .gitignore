@@ -1,0 +1,9 @@
+# Bazel
+/bazel-*
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# OS
+.DS_Store

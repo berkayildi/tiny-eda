@@ -1,0 +1,30 @@
+load("//rules:eda.bzl", "python_tool_test")
+
+exports_files(["tb.cpp", "run_seeds.py", "rv32.py"], visibility = ["//visibility:public"])
+
+python_tool_test(
+    name = "model_test",
+    data = ["rv32.py"],
+    main = "test_rv32.py",
+)
+
+python_tool_test(
+    name = "smoke_test",
+    args_list = ["--sim", "$(rootpath //designs/picorv32:sim)", "--count", "20"],
+    data = ["rv32.py", "//designs/picorv32:sim"],
+    main = "run_seeds.py",
+)
+
+# Each test passes only if the random programs find the bug
+[
+    python_tool_test(
+        name = bug + "_test",
+        args_list = [
+            "--sim", "$(rootpath //designs/picorv32:%s_sim)" % bug,
+            "--count", "20", "--expect-failure",
+        ],
+        data = ["rv32.py", "//designs/picorv32:%s_sim" % bug],
+        main = "run_seeds.py",
+    )
+    for bug in ["bug_div_by_zero", "bug_load_sign", "bug_shift_right", "bug_unsigned_compare"]
+]

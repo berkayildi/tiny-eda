@@ -1,0 +1,101 @@
+load("//rules:eda.bzl", "openroad_pnr", "patched_verilog", "python_tool_test", "verilator_binary", "yosys_synth")
+
+package(default_visibility = ["//visibility:public"])
+
+CLOCK_PS = 12000
+
+exports_files(["rv_top.v"])
+
+verilator_binary(
+    name = "sim",
+    srcs = ["rv_top.v", "@picorv32//file"],
+    testbench = "//verif:tb.cpp",
+    top = "rv_top",
+)
+
+yosys_synth(
+    name = "synth",
+    srcs = ["rv_top.v", "@picorv32//file"],
+    clock_ps = CLOCK_PS,
+    top = "rv_top",
+)
+
+openroad_pnr(
+    name = "pnr",
+    clock_ps = CLOCK_PS,
+    netlist = ":synth",
+)
+
+# The divider alone is small, so CI can run the full flow on it
+yosys_synth(
+    name = "div_synth",
+    srcs = ["@picorv32//file"],
+    clock_ps = CLOCK_PS,
+    top = "picorv32_pcpi_div",
+)
+
+openroad_pnr(
+    name = "div_pnr",
+    clock_ps = CLOCK_PS,
+    netlist = ":div_synth",
+)
+
+# Rule violations or missed timing fail these tests
+[
+    filegroup(
+        name = layout + "_metrics",
+        srcs = [layout],
+        output_group = "metrics",
+    )
+    for layout in ["pnr", "div_pnr"]
+]
+
+[
+    python_tool_test(
+        name = layout + "_test",
+        args_list = ["$(rootpath :%s_metrics)" % layout],
+        data = [":%s_metrics" % layout],
+        main = "//tinyeda:layout.py",
+    )
+    for layout in ["pnr", "div_pnr"]
+]
+
+# Known bugs that the regression must find
+BUGS = {
+    "bug_div_by_zero": (
+        "(pcpi_rs1[31] != pcpi_rs2[31]) && |pcpi_rs2)",
+        "(pcpi_rs1[31] != pcpi_rs2[31]))",
+    ),
+    "bug_load_sign": (
+        "latched_is_lb: reg_out <= $signed(mem_rdata_word[7:0]);",
+        "latched_is_lb: reg_out <= mem_rdata_word[7:0];",
+    ),
+    "bug_shift_right": (
+        "alu_shr = $signed({instr_sra || instr_srai ?",
+        "alu_shr = $signed({instr_sra ?",
+    ),
+    "bug_unsigned_compare": (
+        "alu_ltu = reg_op1 < reg_op2;",
+        "alu_ltu = reg_op1 <= reg_op2;",
+    ),
+}
+
+[
+    patched_verilog(
+        name = name + "_rtl",
+        src = "@picorv32//file",
+        new = new,
+        old = old,
+    )
+    for name, (old, new) in BUGS.items()
+]
+
+[
+    verilator_binary(
+        name = name + "_sim",
+        srcs = ["rv_top.v", name + "_rtl"],
+        testbench = "//verif:tb.cpp",
+        top = "rv_top",
+    )
+    for name in BUGS
+]

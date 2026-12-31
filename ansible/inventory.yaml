@@ -1,0 +1,20 @@
+all:
+  vars:
+    ansible_user: root
+  children:
+    login:
+      hosts:
+        admin:
+          ansible_connection: local
+    controller:
+      hosts:
+        ctl:
+      vars:
+        slurm_service: slurmctld
+    compute:
+      hosts:
+        n[1:3]:
+      vars:
+        slurm_service: slurmd
+        node_cpus: 4
+        node_memory_mb: 2800

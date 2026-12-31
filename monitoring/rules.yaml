@@ -1,0 +1,18 @@
+groups:
+  - name: cluster
+    rules:
+      - alert: NodeDown
+        expr: tinyeda_node_up == 0
+        for: 15s
+        annotations: {summary: "Slurm cannot use node {{ $labels.node }}"}
+      - alert: TargetDown
+        expr: up == 0
+        for: 15s
+        annotations: {summary: "No metrics from {{ $labels.instance }} ({{ $labels.job }})"}
+      - alert: JobOutOfMemory
+        expr: increase(tinyeda_oom_kills_total[2m]) > 0
+        annotations: {summary: "The kernel stopped a process on {{ $labels.instance }} for memory"}
+      - alert: QueueBlocked
+        expr: tinyeda_oldest_pending_seconds > 600
+        for: 1m
+        annotations: {summary: "A job waits for more than 10 minutes"}
