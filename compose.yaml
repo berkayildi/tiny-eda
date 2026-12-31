@@ -10,7 +10,8 @@ x-node: &node
 
 x-compute: &compute
   <<: *node
-  cpus: 4
+  # Docker refuses a limit above the CPUs of the host
+  cpus: ${NODE_CPUS:-4}
   mem_limit: 3g
   memswap_limit: 3g
 
