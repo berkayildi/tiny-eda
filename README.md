@@ -77,6 +77,7 @@ The dashboard shows the node drill. Slurm waits about 2 minutes before it starts
 ## Requirements
 
 - Docker with 12 GB of memory, and `make`. The tools are in the image.
+- 4 CPUs. With fewer, set `NODE_CPUS`, for example `NODE_CPUS=2 make up`.
 - The first image build downloads the tools and needs 6 GB of disk space.
 
 ## Setup

@@ -21,7 +21,7 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: make unit
       - run: pipx run ruff==0.17.8 check .
       - run: shellcheck docker/*.sh scripts/*.sh
@@ -31,17 +31,14 @@ jobs:
   cluster:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      NODE_CPUS: 2
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          tags: tiny-eda:dev
-          load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - uses: actions/checkout@v5
+      # The image build needs more space than a runner has free
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
+      - run: make image
+      - run: docker builder prune --all --force && df -h /
       - run: docker compose up -d admin ctl n1 n2 n3 cache prometheus
       - run: make cluster
       - name: A second run of the playbook changes nothing
